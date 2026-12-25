@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Senhor da Floresta Sombria</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #080d09; font-family: Georgia, serif; }
+    canvas { display: block; }
+    #hud { position: fixed; inset: 0; pointer-events: none; color: #f4ebd3; text-shadow: 0 2px 8px #000; }
+    #title { position: absolute; top: 22px; left: 26px; font-size: 15px; letter-spacing: 4px; text-transform: uppercase; border-left: 2px solid #c9a76d; padding-left: 12px; }
+    #health { position: absolute; left: 28px; bottom: 28px; width: 210px; }
+    #healthLabel { font-size: 11px; letter-spacing: 3px; margin-bottom: 7px; }
+    #bar { height: 8px; background: rgba(10,10,8,.8); border: 1px solid rgba(220,190,130,.45); }
+    #fill { width: 100%; height: 100%; background: linear-gradient(90deg,#7a1d16,#c7a05b); box-shadow: 0 0 10px #7a1d16; }
+    #crosshair { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border: 1px solid rgba(238,219,169,.7); border-radius: 50%; transform: translate(-50%,-50%); }
+    #hint { position: absolute; right: 28px; bottom: 24px; text-align: right; font: 11px/1.8 monospace; color: rgba(244,235,211,.7); }
+    #touch { display: none; position: fixed; inset: 0; pointer-events: none; }
+    #stick { position: absolute; left: 28px; bottom: 70px; width: 112px; height: 112px; border: 1px solid rgba(235,220,175,.25); border-radius: 50%; pointer-events: auto; }
+    #knob { position: absolute; left: 36px; top: 36px; width: 40px; height: 40px; border-radius: 50%; background: rgba(210,190,145,.28); }
+    #look { position: absolute; right: 0; top: 0; width: 55%; height: 100%; pointer-events: auto; }
+    @media (pointer: coarse) { #touch { display:block } #hint { display:none } #health { bottom:18px; width:150px } }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div id="title">Bosque dos Mortos</div>
+    <div id="health"><div id="healthLabel">ESSÊNCIA</div><div id="bar"><div id="fill"></div></div></div>
+    <div id="crosshair"></div>
+    <div id="hint">WASD — MOVER &nbsp; MOUSE — OLHAR<br>SHIFT — CORRER &nbsp; ESPAÇO — ATAQUE</div>
+  </div>
+  <div id="touch"><div id="stick"><div id="knob"></div></div><div id="look"></div></div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9aa68e);
+    scene.fog = new THREE.FogExp2(0x667158, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.1, 260);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    document.body.prepend(renderer.domElement);
+
+    const hemi = new THREE.HemisphereLight(0xbfcbaa, 0x26301e, 1.7);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffe7b0, 2.5);
+    sun.position.set(-35, 60, 25);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -55;
+    sun.shadow.camera.right = sun.shadow.camera.top = 55;
+    sun.shadow.camera.far = 150;
+    scene.add(sun);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(220, 220, 40, 40),
+      new THREE.MeshStandardMaterial({ color: 0x31402b, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    const pos = ground.geometry.attributes.position;
+    for (let i=0;i<pos.count;i++) {
+      const x=pos.getX(i), y=pos.getY(i);
+      pos.setZ(i, Math.sin(x*.12)*.18 + Math.cos(y*.1)*.16);
+    }
+    ground.geometry.computeVertexNormals();
+    scene.add(ground);
+
+    // Procedural forest details
+    function coneTree(x,z,s=1) {
+      const g = new THREE.Group();
+      const bark = new THREE.MeshStandardMaterial({color:0x33291d, roughness:1});
+      const leaf = new THREE.MeshStandardMaterial({color:0x1d3b27, roughness:.9});
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.28*s,.42*s,3.8*s,7),bark);
+      trunk.position.y=1.9*s; trunk.castShadow=trunk.receiveShadow=true; g.add(trunk);
+      for(let i=0;i<3;i++){
+        const c=new THREE.Mesh(new THREE.ConeGeometry((2.2-i*.45)*s,(3.1-i*.15)*s,8),leaf);
+        c.position.y=(3.1+i*1.15)*s; c.castShadow=true; g.add(c);
+      }
+      g.position.set(x,0,z); scene.add(g);
+    }
+    const random = (n) => { const x=Math.sin(n*127.1)*43758.5453; return x-Math.floor(x); };
+    for(let i=0;i<95;i++){
+      let a=random(i)*Math.PI*2, r=14+random(i+50)*88;
+      coneTree(Math.cos(a)*r,Math.sin(a)*r,.65+random(i+100)*.75);
+    }
+
+    // Mounds, rocks and grass
+    const rockMat=new THREE.MeshStandardMaterial({color:0x4b4d45,roughness:.95});
+    for(let i=0;i<28;i++){
+      const r=2+random(i+250)*4, a=random(i+300)*Math.PI*2;
+      const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(r*.35,0),rockMat);
+      rock.position.set(Math.cos(a)*r*3, .25, Math.sin(a)*r*3); rock.scale.y=.55; rock.castShadow=true;
+      scene.add(rock);
+    }
+
+    // Low-poly grim reaper character
+    const player = new THREE.Group();
+    const cloakMat = new THREE.MeshStandardMaterial({color:0x17151c,roughness:.72,metalness:.05});
+    const boneMat = new THREE.MeshStandardMaterial({color:0xd8cfad,roughness:.78});
+    const darkBone = new THREE.MeshStandardMaterial({color:0x9b9276,roughness:.85});
+
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(1.05,2.8,12),cloakMat);
+    cloak.position.y=1.45; cloak.castShadow=true; player.add(cloak);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(.72,12,8),cloakMat);
+    hood.scale.set(.82,1.05,.78); hood.position.y=3.05; hood.castShadow=true; player.add(hood);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(.48,10,7),darkBone);
+    face.scale.set(.72,.9,.48); face.position.set(0,3.02,.18); player.add(face);
+    const eyeMat=new THREE.MeshBasicMaterial({color:0xc86a36});
+    for(const x of [-.16,.16]){
+      const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,6,4),eyeMat); eye.position.set(x,3.12,.58); player.add(eye);
+    }
+
+    // Scythe
+    const scythe = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,4.6,8),new THREE.MeshStandardMaterial({color:0x30251a,roughness:.8}));
+    shaft.rotation.z=.08; shaft.position.set(.95,2.35,-.05); shaft.castShadow=true; scythe.add(shaft);
+    const bladeShape=new THREE.Shape(); bladeShape.moveTo(0,0); bladeShape.quadraticCurveTo(1.25,.25,2.05,-.55); bladeShape.quadraticCurveTo(1.15,-.38,.05,-.42); bladeShape.closePath();
+    const blade=new THREE.Mesh(new THREE.ExtrudeGeometry(bladeShape,{depth:.055,bevelEnabled:false}),new THREE.MeshStandardMaterial({color:0xb6b7af,metalness:.7,roughness:.28,side:THREE.DoubleSide}));
+    blade.position.set(.95,4.55,-.05); blade.rotation.z=-.12; blade.castShadow=true; scythe.add(blade);
+    player.add(scythe);
+
+    player.position.set(0,0,8); scene.add(player);
+
+    // A simple distant path and foggy ruins
+    const pathMat=new THREE.MeshStandardMaterial({color:0x5a5949,roughness:1});
+    const path=new THREE.Mesh(new THREE.CircleGeometry(3,24),pathMat); path.rotation.x=-Math.PI/2; path.scale.set(.7,5,1); path.position.set(0,.03,-18); scene.add(path);
+    for(let i=0;i<4;i++){
+      const pillar=new THREE.Mesh(new THREE.CylinderGeometry(.35,.55,3+i*.5,7),rockMat);
+      pillar.position.set(i%2?-8:8,1.5+i*.08,-28-i*7); pillar.castShadow=true; scene.add(pillar);
+    }
+
+    let yaw=0, pitch=-.12;
+    const keys={};
+    addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space') attack();});
+    addEventListener('keyup',e=>keys[e.code]=false);
+    let dragging=false;
+    addEventListener('mousedown',()=>dragging=true); addEventListener('mouseup',()=>dragging=false);
+    addEventListener('mousemove',e=>{ if(dragging){ yaw-=e.movementX*.0025; pitch=Math.max(-.55,Math.min(.35,pitch-e.movementY*.0018)); } });
+
+    // Touch controls
+    let joyX=0, joyY=0, touchLookId=null, touchStart={x:0,y:0};
+    const stick=document.querySelector('#stick'), knob=document.querySelector('#knob'), lookZone=document.querySelector('#look');
+    function joy(e){ const r=stick.getBoundingClientRect(), t=e.touches[0]; const x=t.clientX-r.left-r.width/2,y=t.clientY-r.top-r.height/2; const len=Math.hypot(x,y), max=38, m=Math.min(len,max); joyX=x/len* (m/max||0); joyY=y/len* (m/max||0); knob.style.transform=`translate(${joyX*38}px,${joyY*38}px)`; }
+    stick.addEventListener('touchstart',e=>{e.preventDefault();joy(e)},{passive:false});
+    stick.addEventListener('touchmove',e=>{e.preventDefault();joy(e)},{passive:false});
+    stick.addEventListener('touchend',()=>{joyX=joyY=0;knob.style.transform='translate(0,0)'});
+    lookZone.addEventListener('touchstart',e=>{touchLookId=e.changedTouches[0].identifier;touchStart={x:e.changedTouches[0].clientX,y:e.changedTouches[0].clientY}},{passive:true});
+    lookZone.addEventListener('touchmove',e=>{for(const t of e.changedTouches) if(t.identifier===touchLookId){yaw-= (t.clientX-touchStart.x)*.004; pitch=Math.max(-.55,Math.min(.35,pitch-(t.clientY-touchStart.y)*.003));touchStart={x:t.clientX,y:t.clientY}}},{passive:true});
+
+    let attackPhase=0;
+    function attack(){ if(!attackPhase) attackPhase=.001; }
+
+    const clock=new THREE.Clock();
+    function animate(){
+      requestAnimationFrame(animate);
+      const dt=Math.min(clock.getDelta(),.05);
+      const forward=(keys.KeyW?-1:0)+(keys.KeyS?1:0)-joyY;
+      const side=(keys.KeyD?1:0)+(keys.KeyA?-1:0)+joyX;
+      const speed=(keys.ShiftLeft?9:5)*dt;
+      if(forward||side){
+        const fx=-Math.sin(yaw), fz=-Math.cos(yaw);
+        const rx=Math.cos(yaw), rz=-Math.sin(yaw);
+        player.position.x+=(fx*forward+rx*side)*speed;
+        player.position.z+=(fz*forward+rz*side)*speed;
+        player.position.x=Math.max(-90,Math.min(90,player.position.x)); player.position.z=Math.max(-90,Math.min(90,player.position.z));
+        player.rotation.y=Math.atan2((fx*forward+rx*side),(fz*forward+rz*side));
+        cloak.scale.z=1+Math.sin(performance.now*.012)*.025;
+      }
+
+      if(attackPhase){
+        attackPhase+=dt*4;
+        scythe.rotation.z=Math.sin(Math.min(attackPhase,1)*Math.PI)*-1.5;
+        if(attackPhase>=1.2){attackPhase=0;scythe.rotation.z=0}
+      }
+
+      const target=player.position.clone();
+      const distance=7.2;
+      const horizontal=Math.cos(pitch)*distance;
+      camera.position.set(target.x-Math.sin(yaw)*horizontal, target.y+4.1+Math.sin(pitch)*distance, target.z-Math.cos(yaw)*horizontal);
+      camera.lookAt(target.x,target.y+2.15,target.z);
+      renderer.render(scene,camera);
+    }
+    animate();
+
+    addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+  </script>
+</body>
+</html>
